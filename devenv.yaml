@@ -1,0 +1,5 @@
+# vault-bin and terraform are unfree.
+allowUnfree: true
+inputs:
+  nixpkgs:
+    url: github:cachix/devenv-nixpkgs/rolling
