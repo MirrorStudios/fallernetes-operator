@@ -1,0 +1,17 @@
+schema-version = "1.17.0"
+
+# Shared across Mirror repos: vault, kubectl, lefthook, actionlint.
+# Source: devbase/environments/base.toml
+[include]
+environments = [{ remote = "thomas-palts/base" }]
+
+[install]
+# operator/ uses go 1.26.0, service/ and sidecar/ use go 1.26.4.
+go.pkg-path = "go_1_26"
+go.outputs = "all"
+gnumake.pkg-path = "gnumake"
+gnumake.outputs = "all"
+
+[options]
+systems = ["x86_64-linux", "aarch64-linux"]
+allow.unfree = true # vault-bin
