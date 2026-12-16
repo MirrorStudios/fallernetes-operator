@@ -1,12 +1,14 @@
 package builders
 
 import (
+	"maps"
+
 	"github.com/MirrorStudios/fallernetes-operator/operator/api/v1alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func CreateServerForFleet(fleet v1alpha1.Fleet, namespace string) *v1alpha1.Server {
-	labels := fleet.Labels
+	labels := maps.Clone(fleet.Labels)
 	if labels == nil {
 		labels = make(map[string]string)
 	}
