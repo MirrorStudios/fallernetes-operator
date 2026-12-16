@@ -202,6 +202,14 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "server")
 		os.Exit(1)
 	}
+	if err := (&controller.NodeDrainReconciler{
+		Client:    mgr.GetClient(),
+		APIReader: mgr.GetAPIReader(),
+		Recorder:  mgr.GetEventRecorderFor("nodedrain"),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "nodedrain")
+		os.Exit(1)
+	}
 	if err := (&controller.GameTypeAutoscalerReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
