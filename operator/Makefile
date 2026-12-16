@@ -273,7 +273,7 @@ endef
 
 .PHONY: helm
 helm: generate manifests ## Setup helm chart in a separate directory
-	kubebuilder edit --plugins=helm/v1-alpha
+	kubebuilder edit --plugins=helm/v2-alpha
 ##@ Helm Deployment
 
 ## Helm binary to use for deploying the chart
