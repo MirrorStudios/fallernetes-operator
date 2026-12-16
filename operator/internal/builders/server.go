@@ -10,7 +10,7 @@ func CreateServerForFleet(fleet v1alpha1.Fleet, namespace string) *v1alpha1.Serv
 	if labels == nil {
 		labels = make(map[string]string)
 	}
-	labels["fleet"] = fleet.Name
+	labels[FleetLabel] = fleet.Name
 	server := v1alpha1.Server{
 		ObjectMeta: metav1.ObjectMeta{
 			GenerateName: fleet.Name + "-",

@@ -43,6 +43,11 @@ var _ = Describe("GetNewPod", func() {
 		Expect(pod.Labels).To(HaveKeyWithValue("server", "my-server"))
 	})
 
+	It("sets the namespaced server label on the pod", func() {
+		pod := GetNewPod(baseServer, "default")
+		Expect(pod.Labels).To(HaveKeyWithValue("gameserver.falloria.com/server", "my-server"))
+	})
+
 	It("sets an owner reference to the server", func() {
 		pod := GetNewPod(baseServer, "default")
 		Expect(pod.OwnerReferences).To(HaveLen(1))
