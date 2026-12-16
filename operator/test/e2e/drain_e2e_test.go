@@ -26,6 +26,7 @@ func drainTests() {
 	It("should move a Fleet's game server off a draining node, stopping it only once its sidecar allows", func() {
 		const name = "e2e-drain-test"
 		DeferCleanup(func() {
+			allowFleetDeletion(name)
 			_, _ = utils.Run(exec.Command("kubectl", "delete", "fleet", name, "-n", testNamespace,
 				"--wait=false", "--ignore-not-found=true"))
 		})
@@ -115,5 +116,19 @@ func drainTests() {
 			"-o", "jsonpath={.items[*].spec.nodeName}"))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(strings.Fields(output)).NotTo(ContainElement(nodeName))
+
+		// The suite deletes all fleets before this spec's cleanup runs, so the gated
+		// replacement must be allowed to stop now.
+		allowFleetDeletion(name)
 	})
+}
+
+// allowFleetDeletion lets every game server of the fleet that runs gatedShutdownCmd stop.
+func allowFleetDeletion(fleetName string) {
+	output, _ := utils.Run(exec.Command("kubectl", "get", "pods", "-l", "fleet="+fleetName, "-n", testNamespace,
+		"-o", "jsonpath={.items[*].metadata.name}"))
+	for pod := range strings.FieldsSeq(output) {
+		_, _ = utils.Run(exec.Command("kubectl", "exec", pod, "-n", testNamespace, "-c", "game-server",
+			"--", "touch", "/tmp/allow"))
+	}
 }
