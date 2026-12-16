@@ -82,7 +82,7 @@ func (r *FleetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, fmt.Errorf("failed to reconcile pod disruption budget: %w", err)
 	}
 
-	servers, err := utils.GetServersForFleet(ctx, r.Client, fleet)
+	servers, err := utils.GetReplicaServersForFleet(ctx, r.Client, fleet)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -96,7 +96,7 @@ func (r *FleetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		if err := r.scaleServerCount(ctx, fleet, req.Namespace); err != nil {
 			return ctrl.Result{}, err
 		}
-		servers, err = utils.GetServersForFleet(ctx, r.Client, fleet)
+		servers, err = utils.GetReplicaServersForFleet(ctx, r.Client, fleet)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -239,7 +239,7 @@ func (r *FleetReconciler) scaleServerCount(ctx context.Context, fleet *gameserve
 		r.emitEventf(fleet, corev1.EventTypeNormal, utils.ReasonFleetScaledUp, "Scaled servers up to %d", fleet.Spec.Scaling.Replicas)
 	}
 	if fleet.Status.Replicas > fleet.Spec.Scaling.Replicas {
-		servers, err := utils.GetServersForFleet(ctx, r.Client, fleet)
+		servers, err := utils.GetReplicaServersForFleet(ctx, r.Client, fleet)
 		if err != nil {
 			return err
 		}
