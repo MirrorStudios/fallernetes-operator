@@ -1,11 +1,14 @@
 package builders
 
 import (
+	"math"
+
 	"github.com/MirrorStudios/fallernetes-operator/operator/api/v1alpha1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 var _ = Describe("GetDisruptionBudgetSpecForFleet", func() {
@@ -38,9 +41,10 @@ var _ = Describe("GetDisruptionBudgetSpecForFleet", func() {
 
 	It("allows no voluntary disruptions", func() {
 		spec := GetDisruptionBudgetSpecForFleet(fleet)
-		Expect(spec.MaxUnavailable).NotTo(BeNil())
-		Expect(spec.MaxUnavailable.IntValue()).To(Equal(0))
-		Expect(spec.MinAvailable).To(BeNil())
+		Expect(spec.MaxUnavailable).To(BeNil(), "maxUnavailable needs a scale subresource that Server lacks")
+		Expect(spec.MinAvailable).NotTo(BeNil())
+		Expect(spec.MinAvailable.Type).To(Equal(intstr.Int), "a percentage also needs a scale subresource")
+		Expect(spec.MinAvailable.IntVal).To(Equal(int32(math.MaxInt32)))
 	})
 
 	It("selects pods built for the fleet's servers", func() {

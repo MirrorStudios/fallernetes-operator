@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"math"
+
 	"context"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -87,9 +89,9 @@ var _ = Describe("Fleet Controller", func() {
 		It("creates a budget that refuses every eviction", func() {
 			pdb, err := getBudget(fleetName)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(pdb.Spec.MaxUnavailable).NotTo(BeNil())
-			Expect(pdb.Spec.MaxUnavailable.IntValue()).To(Equal(0))
-			Expect(pdb.Spec.MinAvailable).To(BeNil())
+			Expect(pdb.Spec).To(Equal(builders.GetDisruptionBudgetSpecForFleet(&gameserverv1alpha1.Fleet{
+				ObjectMeta: metav1.ObjectMeta{Name: fleetName},
+			})))
 		})
 
 		It("is controlled by the fleet so it is garbage-collected with it", func() {
@@ -143,14 +145,14 @@ var _ = Describe("Fleet Controller", func() {
 			pdb, err := getBudget(fleetName)
 			Expect(err).NotTo(HaveOccurred())
 			one := intstr.FromInt32(1)
-			pdb.Spec.MaxUnavailable = &one
+			pdb.Spec.MinAvailable = &one
 			Expect(k8sClient.Update(context.Background(), pdb)).To(Succeed())
 
 			Expect(reconcileFleet(fleetName)).To(Succeed())
 
 			pdb, err = getBudget(fleetName)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(pdb.Spec.MaxUnavailable.IntValue()).To(Equal(0))
+			Expect(pdb.Spec.MinAvailable.IntVal).To(Equal(int32(math.MaxInt32)))
 		})
 	})
 
