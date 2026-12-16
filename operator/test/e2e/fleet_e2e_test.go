@@ -86,9 +86,9 @@ func fleetTests() {
 		By("checking the Fleet's disruption budget is in place, so scale-down must not rely on eviction")
 		Eventually(func(g Gomega) {
 			output, err := utils.Run(exec.Command("kubectl", "get", "pdb", name, "-n", testNamespace,
-				"-o", "jsonpath={.spec.maxUnavailable}"))
+				"-o", "jsonpath={.status.expectedPods}/{.status.disruptionsAllowed}"))
 			g.Expect(err).NotTo(HaveOccurred())
-			g.Expect(output).To(Equal("0"))
+			g.Expect(output).To(Equal("3/0"), "the budget must count every pod and allow no evictions")
 		}, time.Minute, 5*time.Second).Should(Succeed())
 
 		By("patching fleet replicas down to 1")
