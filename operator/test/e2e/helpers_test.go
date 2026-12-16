@@ -198,7 +198,12 @@ spec:
 // writeFleetManifest writes a Fleet manifest to a temp file and returns the path.
 // No force-delete timeout is set: deletion must be approved via the sidecar protocol.
 func writeFleetManifest(name, ns string, replicas int) string {
-	escapedCmd := strings.ReplaceAll(sidecarProtocolCmd, `"`, `\"`)
+	return writeFleetManifestWithCommand(name, ns, replicas, sidecarProtocolCmd)
+}
+
+// writeFleetManifestWithCommand is writeFleetManifest with a custom game-server command.
+func writeFleetManifestWithCommand(name, ns string, replicas int, command string) string {
+	escapedCmd := strings.ReplaceAll(command, `"`, `\"`)
 	content := fmt.Sprintf(`apiVersion: gameserver.falloria.com/v1alpha1
 kind: Fleet
 metadata:
