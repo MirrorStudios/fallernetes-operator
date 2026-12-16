@@ -1,17 +1,22 @@
 package controller
 
 import (
+	"math"
+
 	"context"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gameserverv1alpha1 "github.com/MirrorStudios/fallernetes-operator/operator/api/v1alpha1"
+	"github.com/MirrorStudios/fallernetes-operator/operator/internal/builders"
 	"github.com/MirrorStudios/fallernetes-operator/operator/internal/utils"
 )
 
@@ -54,7 +59,102 @@ var _ = Describe("Fleet Controller", func() {
 			clearFinalizers(&s)
 			_ = k8sClient.Delete(context.Background(), &s)
 		}
+		// envtest runs no garbage collector, so owned budgets must be removed by hand.
+		_ = k8sClient.Delete(context.Background(), &policyv1.PodDisruptionBudget{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		})
 	}
+
+	getBudget := func(name string) (*policyv1.PodDisruptionBudget, error) {
+		pdb := &policyv1.PodDisruptionBudget{}
+		err := k8sClient.Get(context.Background(), types.NamespacedName{Name: name, Namespace: ns}, pdb)
+		return pdb, err
+	}
+
+	Context("Pod disruption budget", func() {
+		const fleetName = "fleet-pdb-test"
+		const otherFleetName = "fleet-pdb-other"
+
+		BeforeEach(func() {
+			Expect(k8sClient.Create(context.Background(), makeFleet(fleetName, ns, 1))).To(Succeed())
+			Expect(reconcileFleet(fleetName)).To(Succeed()) // finalizer
+			Expect(reconcileFleet(fleetName)).To(Succeed()) // budget + scale to 1
+		})
+
+		AfterEach(func() {
+			cleanupFleet(fleetName)
+			cleanupFleet(otherFleetName)
+		})
+
+		It("creates a budget that refuses every eviction", func() {
+			pdb, err := getBudget(fleetName)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(pdb.Spec).To(Equal(builders.GetDisruptionBudgetSpecForFleet(&gameserverv1alpha1.Fleet{
+				ObjectMeta: metav1.ObjectMeta{Name: fleetName},
+			})))
+		})
+
+		It("is controlled by the fleet so it is garbage-collected with it", func() {
+			fleet := &gameserverv1alpha1.Fleet{}
+			Expect(k8sClient.Get(context.Background(), types.NamespacedName{Name: fleetName, Namespace: ns}, fleet)).To(Succeed())
+
+			pdb, err := getBudget(fleetName)
+			Expect(err).NotTo(HaveOccurred())
+			owner := metav1.GetControllerOf(pdb)
+			Expect(owner).NotTo(BeNil())
+			Expect(owner.Kind).To(Equal("Fleet"))
+			Expect(owner.UID).To(Equal(fleet.UID))
+		})
+
+		It("selects this fleet's server pods and not another fleet's", func() {
+			Expect(k8sClient.Create(context.Background(), makeFleet(otherFleetName, ns, 1))).To(Succeed())
+			Expect(reconcileFleet(otherFleetName)).To(Succeed())
+			Expect(reconcileFleet(otherFleetName)).To(Succeed())
+
+			serverReconciler := &ServerReconciler{
+				Client:          k8sClient,
+				Scheme:          k8sClient.Scheme(),
+				Recorder:        NewFakeRecorder(),
+				DeletionAllowed: FakeDeletion{Allow: true},
+			}
+			for _, name := range []string{fleetName, otherFleetName} {
+				for _, s := range serversForFleet(name) {
+					req := reconcile.Request{NamespacedName: types.NamespacedName{Name: s.Name, Namespace: ns}}
+					_, _ = serverReconciler.Reconcile(context.Background(), req) // finalizer
+					_, _ = serverReconciler.Reconcile(context.Background(), req) // pod
+				}
+			}
+
+			pdb, err := getBudget(fleetName)
+			Expect(err).NotTo(HaveOccurred())
+			selector, err := metav1.LabelSelectorAsSelector(pdb.Spec.Selector)
+			Expect(err).NotTo(HaveOccurred())
+
+			selected := &corev1.PodList{}
+			Expect(k8sClient.List(context.Background(), selected,
+				client.InNamespace(ns),
+				client.MatchingLabelsSelector{Selector: selector},
+			)).To(Succeed())
+
+			Expect(selected.Items).To(HaveLen(1))
+			Expect(selected.Items[0].Labels).To(HaveKeyWithValue("fleet", fleetName))
+			Expect(selected.Items[0].Labels).To(HaveKeyWithValue(builders.ServerLabel, serversForFleet(fleetName)[0].Name))
+		})
+
+		It("restores the budget spec when it drifts", func() {
+			pdb, err := getBudget(fleetName)
+			Expect(err).NotTo(HaveOccurred())
+			one := intstr.FromInt32(1)
+			pdb.Spec.MinAvailable = &one
+			Expect(k8sClient.Update(context.Background(), pdb)).To(Succeed())
+
+			Expect(reconcileFleet(fleetName)).To(Succeed())
+
+			pdb, err = getBudget(fleetName)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(pdb.Spec.MinAvailable.IntVal).To(Equal(int32(math.MaxInt32)))
+		})
+	})
 
 	Context("Finalizer management", func() {
 		const fleetName = "fleet-fin-test"

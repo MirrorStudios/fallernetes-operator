@@ -40,6 +40,13 @@ var _ = Describe("CreateServerForFleet", func() {
 		Expect(server.Labels).To(HaveKeyWithValue("fleet", "my-fleet"))
 	})
 
+	It("does not modify the fleet's own labels", func() {
+		fleet := baseFleet.DeepCopy()
+		fleet.Labels = map[string]string{"existing": "label"}
+		CreateServerForFleet(*fleet, "default")
+		Expect(fleet.Labels).To(Equal(map[string]string{"existing": "label"}))
+	})
+
 	It("uses the fleet name as GenerateName prefix", func() {
 		server := CreateServerForFleet(baseFleet, "default")
 		Expect(server.GenerateName).To(Equal("my-fleet-"))
