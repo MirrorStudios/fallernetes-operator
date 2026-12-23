@@ -43,6 +43,18 @@ var _ = Describe("GetNewPod", func() {
 		Expect(pod.Labels).To(HaveKeyWithValue("server", "my-server"))
 	})
 
+	It("sets the namespaced server label on the pod", func() {
+		pod := GetNewPod(baseServer, "default")
+		Expect(pod.Labels).To(HaveKeyWithValue("gameserver.falloria.com/server", "my-server"))
+	})
+
+	It("does not modify the server's own labels", func() {
+		server := baseServer.DeepCopy()
+		server.Labels = map[string]string{FleetLabel: "owning-fleet"}
+		GetNewPod(server, "default")
+		Expect(server.Labels).To(Equal(map[string]string{FleetLabel: "owning-fleet"}))
+	})
+
 	It("sets an owner reference to the server", func() {
 		pod := GetNewPod(baseServer, "default")
 		Expect(pod.OwnerReferences).To(HaveLen(1))
