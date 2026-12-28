@@ -418,7 +418,6 @@ var _ = Describe("GameType Controller", func() {
 		})
 	})
 
-
 	Context("Rolling update on pod spec change", func() {
 		const gtName = "gt-rolling-test"
 
@@ -465,6 +464,77 @@ var _ = Describe("GameType Controller", func() {
 			)).To(Succeed())
 			Expect(fleetList.Items).To(HaveLen(1))
 			Expect(fleetList.Items[0].Spec.ServerSpec.Pod.Containers[0].Image).To(Equal("game-server:v2"))
+		})
+	})
+
+	Context("Replica updates during a rolling update", func() {
+		const gtName = "gt-rolling-replicas-test"
+		const oldImage = "test-game:latest"
+		const newImage = "game-server:v2"
+		var oldFleetName string
+
+		patchGameType := func(mutate func(*gameserverv1alpha1.GameType)) {
+			gt := &gameserverv1alpha1.GameType{}
+			Expect(k8sClient.Get(context.Background(), types.NamespacedName{Name: gtName, Namespace: ns}, gt)).To(Succeed())
+			patch := client.MergeFrom(gt.DeepCopy())
+			mutate(gt)
+			Expect(k8sClient.Patch(context.Background(), gt, patch)).To(Succeed())
+		}
+
+		setReplicas := func(replicas int32) {
+			patchGameType(func(gt *gameserverv1alpha1.GameType) { gt.Spec.FleetSpec.Scaling.Replicas = replicas })
+		}
+
+		replicasByImage := func() map[string]int32 {
+			replicas := map[string]int32{}
+			for _, f := range fleetsForGameType(gtName) {
+				replicas[f.Spec.ServerSpec.Pod.Containers[0].Image] = f.Spec.Scaling.Replicas
+			}
+			return replicas
+		}
+
+		BeforeEach(func() {
+			Expect(k8sClient.Create(context.Background(), makeGameType(gtName, ns, 2))).To(Succeed())
+			Expect(reconcileGameType(gtName)).To(Succeed()) // adds finalizer
+			Expect(reconcileGameType(gtName)).To(Succeed()) // creates initial fleet
+
+			fleets := fleetsForGameType(gtName)
+			Expect(fleets).To(HaveLen(1))
+			oldFleetName = fleets[0].Name
+			// The Fleet finalizer keeps the old fleet around after deletion, as draining does.
+			fleetReconciler := &FleetReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Recorder: NewFakeRecorder()}
+			_, err := fleetReconciler.Reconcile(context.Background(), reconcile.Request{
+				NamespacedName: types.NamespacedName{Name: oldFleetName, Namespace: ns},
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			patchGameType(func(gt *gameserverv1alpha1.GameType) {
+				gt.Spec.FleetSpec.ServerSpec.Pod.Containers[0].Image = newImage
+			})
+			Expect(reconcileGameType(gtName)).To(Succeed()) // creates new fleet
+		})
+
+		AfterEach(func() { cleanupGameType(gtName) })
+
+		It("resizes the new fleet while the old fleet is still terminating", func() {
+			Expect(reconcileGameType(gtName)).To(Succeed()) // deletes old fleet
+
+			old := &gameserverv1alpha1.Fleet{}
+			Expect(k8sClient.Get(context.Background(), types.NamespacedName{Name: oldFleetName, Namespace: ns}, old)).To(Succeed())
+			Expect(old.DeletionTimestamp).NotTo(BeNil())
+
+			for _, replicas := range []int32{5, 1} {
+				setReplicas(replicas)
+				Expect(reconcileGameType(gtName)).To(Succeed())
+				Expect(replicasByImage()).To(Equal(map[string]int32{oldImage: 2, newImage: replicas}))
+			}
+		})
+
+		It("resizes only the new fleet before the old fleet is deleted", func() {
+			setReplicas(5)
+			Expect(reconcileGameType(gtName)).To(Succeed())
+
+			Expect(replicasByImage()).To(Equal(map[string]int32{oldImage: 2, newImage: 5}))
 		})
 	})
 })
