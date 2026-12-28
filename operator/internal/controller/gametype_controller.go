@@ -198,33 +198,38 @@ func (r *GameTypeReconciler) handleUpdating(ctx context.Context, gametype *games
 		r.emitEvent(gametype, corev1.EventTypeNormal, utils.ReasonGametypeFleetCreated, "Created initial fleet")
 		return ctrl.Result{}, nil
 	}
-	if len(fleets.Items) == 1 {
-		fleet := fleets.Items[0]
-		if !gameserverv1alpha1.AreFleetsPodsEqual(&fleet.Spec, &gametype.Spec.FleetSpec) {
-			r.emitEvent(gametype, corev1.EventTypeNormal, utils.ReasonGametypeRollingUpdateStarted, "Creating new fleet for rolling update")
-			return r.handleCreation(ctx, gametype, logger)
-		}
-		return ctrl.Result{}, r.scaleFleet(ctx, gametype, &fleet)
-	}
 
-	// Mid-rollout: keep the new fleet at the desired size and prune one old fleet per reconcile.
-	pruned := false
+	// Terminating fleets can neither serve nor be revived, so only live ones count.
+	var current, outdated []*gameserverv1alpha1.Fleet
 	for i := range fleets.Items {
 		fleet := &fleets.Items[i]
 		if fleet.GetDeletionTimestamp() != nil {
 			continue
 		}
 		if gameserverv1alpha1.AreFleetsPodsEqual(&fleet.Spec, &gametype.Spec.FleetSpec) {
-			if err := r.scaleFleet(ctx, gametype, fleet); err != nil {
-				return ctrl.Result{}, err
-			}
-		} else if !pruned {
-			if err := r.Delete(ctx, fleet); err != nil {
-				return ctrl.Result{}, err
-			}
-			r.emitEvent(gametype, corev1.EventTypeNormal, utils.ReasonGametypeRollingUpdateComplete, "Old fleet pruned, rolling update complete")
-			pruned = true
+			current = append(current, fleet)
+		} else {
+			outdated = append(outdated, fleet)
 		}
+	}
+
+	// Create the replacement before pruning anything, also when an earlier rollout is still draining.
+	if len(current) == 0 {
+		r.emitEvent(gametype, corev1.EventTypeNormal, utils.ReasonGametypeRollingUpdateStarted, "Creating new fleet for rolling update")
+		return r.handleCreation(ctx, gametype, logger)
+	}
+
+	for _, fleet := range current {
+		if err := r.scaleFleet(ctx, gametype, fleet); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	// Prune one old fleet per reconcile.
+	if len(outdated) > 0 {
+		if err := r.Delete(ctx, outdated[0]); err != nil {
+			return ctrl.Result{}, err
+		}
+		r.emitEvent(gametype, corev1.EventTypeNormal, utils.ReasonGametypeRollingUpdateComplete, "Old fleet pruned, rolling update complete")
 	}
 	return ctrl.Result{}, nil
 }
