@@ -58,6 +58,8 @@ func (d *FleetCustomDefaulter) Default(_ context.Context, fleet *gameserverv1alp
 	return nil
 }
 
+// +kubebuilder:webhook:path=/validate-gameserver-falloria-com-v1alpha1-fleet,mutating=false,failurePolicy=fail,sideEffects=None,groups=gameserver.falloria.com,resources=fleets,verbs=create;update,versions=v1alpha1,name=vfleet-v1alpha1.kb.io,admissionReviewVersions=v1
+
 // FleetCustomValidator struct is responsible for validating the Fleet resource
 // when it is created, updated, or deleted.
 type FleetCustomValidator struct{}
