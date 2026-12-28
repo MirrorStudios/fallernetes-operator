@@ -25,12 +25,15 @@ import (
 	"github.com/MirrorStudios/fallernetes-operator/operator/internal/autoscaler"
 	"github.com/MirrorStudios/fallernetes-operator/operator/internal/utils"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	log "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
 // GameTypeAutoscalerReconciler reconciles a GameTypeAutoscaler object
@@ -81,8 +84,12 @@ func (r *GameTypeAutoscalerReconciler) Reconcile(ctx context.Context, req ctrl.R
 
 	result, err := r.Webhook.SendScaleWebhookRequest(autoscalerObj, gametype)
 	if err != nil {
-		r.emitEventf(autoscalerObj, corev1.EventTypeWarning, utils.ReasonGameTypeAutoscalerWebhook, "failed to send the webhook request: %v", err)
-		return ctrl.Result{RequeueAfter: time.Minute}, fmt.Errorf("failed to send scale webhook request: %w", err)
+		// Keep the current count and ask again next interval. Returning the error would back off
+		// exponentially and leave a recovered webhook unused for many minutes.
+		logger.Error(err, "Failed to get a decision from the webhook")
+		r.emitEventf(autoscalerObj, corev1.EventTypeWarning, utils.ReasonGameTypeAutoscalerWebhook,
+			"Kept %d replicas, webhook call failed: %v", gametype.Spec.FleetSpec.Scaling.Replicas, err)
+		return ctrl.Result{RequeueAfter: autoscalerObj.Spec.Sync.Time.Duration}, nil
 	}
 
 	if !result.Scale {
@@ -97,12 +104,28 @@ func (r *GameTypeAutoscalerReconciler) Reconcile(ctx context.Context, req ctrl.R
 	if scaling.MaxReplicas != nil && desired > *scaling.MaxReplicas {
 		desired = *scaling.MaxReplicas
 	}
+	current := scaling.Replicas
+	if desired == current {
+		return ctrl.Result{RequeueAfter: autoscalerObj.Spec.Sync.Time.Duration}, nil
+	}
 	gametype.Spec.FleetSpec.Scaling.Replicas = desired
 	if err := r.Client.Update(ctx, gametype); err != nil {
 		r.emitEvent(autoscalerObj, corev1.EventTypeWarning, utils.ReasonGameTypeAutoscalerScale, "failed to update the gametype")
 		return ctrl.Result{}, fmt.Errorf("failed to update gametype with new replica count: %w", err)
 	}
-	r.emitEventf(autoscalerObj, corev1.EventTypeNormal, utils.ReasonGameTypeAutoscalerScale, "Scaling gametype to %d", result.DesiredReplicas)
+	r.emitEventf(autoscalerObj, corev1.EventTypeNormal, utils.ReasonGameTypeAutoscalerScale, "Scaling gametype to %d", desired)
+
+	now := metav1.Now()
+	autoscalerObj.Status.LastScaleTime = &now
+	autoscalerObj.Status.CurrentReplicas = current
+	autoscalerObj.Status.DesiredReplicas = desired
+	autoscalerObj.Status.LastScaleReason = result.Reason
+	autoscalerObj.Status.LastDecisionID = result.DecisionID
+	autoscalerObj.Status.ObservedGeneration = autoscalerObj.Generation
+	if err := r.Status().Update(ctx, autoscalerObj); err != nil {
+		// The scale already happened, so a lost status write is not worth a retry.
+		logger.Error(err, "Failed to update autoscaler status")
+	}
 
 	return ctrl.Result{RequeueAfter: autoscalerObj.Spec.Sync.Time.Duration}, nil
 }
@@ -110,7 +133,8 @@ func (r *GameTypeAutoscalerReconciler) Reconcile(ctx context.Context, req ctrl.R
 // SetupWithManager sets up the controller with the Manager.
 func (r *GameTypeAutoscalerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&gameserverv1alpha1.GameTypeAutoscaler{}).
+		// Status writes must not trigger another webhook call ahead of the sync interval.
+		For(&gameserverv1alpha1.GameTypeAutoscaler{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("gametypeautoscaler").
 		Complete(r)
 }

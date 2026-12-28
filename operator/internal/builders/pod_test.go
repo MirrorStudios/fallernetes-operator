@@ -114,6 +114,16 @@ var _ = Describe("GetNewPod", func() {
 		}
 	})
 
+	It("injects KUBERNETES_NAMESPACE from the pod's metadata into all containers", func() {
+		pod := GetNewPod(baseServer, "default")
+		for _, c := range pod.Spec.Containers {
+			Expect(c.Env).To(ContainElement(And(
+				HaveField("Name", "KUBERNETES_NAMESPACE"),
+				HaveField("ValueFrom.FieldRef.FieldPath", "metadata.namespace"),
+			)), "container %s", c.Name)
+		}
+	})
+
 	It("injects FLEET_NAME when the server has a fleet label", func() {
 		server := baseServer.DeepCopy()
 		server.Labels = map[string]string{"fleet": "my-fleet"}

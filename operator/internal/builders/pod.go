@@ -53,6 +53,14 @@ func getPodSpec(server *v1alpha1.Server) *corev1.PodSpec {
 			Name:  "SERVER_NAME",
 			Value: server.Name,
 		})
+		container.Env = append(container.Env, corev1.EnvVar{
+			Name: "KUBERNETES_NAMESPACE",
+			ValueFrom: &corev1.EnvVarSource{
+				FieldRef: &corev1.ObjectFieldSelector{
+					FieldPath: "metadata.namespace",
+				},
+			},
+		})
 		if fleet, ok := server.Labels[FleetLabel]; ok {
 			container.Env = append(container.Env, corev1.EnvVar{
 				Name:  "FLEET_NAME",
