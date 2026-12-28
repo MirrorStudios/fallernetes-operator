@@ -1,6 +1,7 @@
 package builders
 
 import (
+	"maps"
 	"os"
 	"strconv"
 
@@ -60,7 +61,7 @@ func getPodSpec(server *v1alpha1.Server) *corev1.PodSpec {
 				},
 			},
 		})
-		if fleet, ok := server.Labels["fleet"]; ok {
+		if fleet, ok := server.Labels[FleetLabel]; ok {
 			container.Env = append(container.Env, corev1.EnvVar{
 				Name:  "FLEET_NAME",
 				Value: fleet,
@@ -106,13 +107,24 @@ func getPodSpec(server *v1alpha1.Server) *corev1.PodSpec {
 	return pod
 }
 
+// FleetLabel is set on every Server (and so its pod) to the name of the Fleet that owns it.
+const FleetLabel = "fleet"
+
+// ServerLabel is set on every game-server pod to the name of its Server.
+const ServerLabel = "gameserver.falloria.com/server"
+
+// LegacyServerLabel is ServerLabel's original, unnamespaced key. It is still set on every pod
+// because existing pods, and tools such as fleetd's drain, rely on it.
+const LegacyServerLabel = "server"
+
 func GetNewPod(server *v1alpha1.Server, namespace string) *corev1.Pod {
-	labels := server.GetLabels()
+	labels := maps.Clone(server.GetLabels())
 	if labels == nil {
 		labels = make(map[string]string)
 	}
 	spec := getPodSpec(server)
-	labels["server"] = server.Name
+	labels[LegacyServerLabel] = server.Name
+	labels[ServerLabel] = server.Name
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      server.Name + "-pod",
