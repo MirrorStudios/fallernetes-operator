@@ -17,6 +17,15 @@ const (
 	ReasonServerPodDeleted          EventReason = "ServerPodDeleted"
 	ReasonServerPodCreationFailed   EventReason = "ServerPodCreationFailed"
 	ReasonServerUpdateFailed        EventReason = "ServerUpdateFailed"
+	ReasonServerDrainStarted        EventReason = "DrainStarted"
+	ReasonServerDrainWaiting        EventReason = "DrainWaitingForReplacement"
+	ReasonServerDrainDeleting       EventReason = "DrainDeleting"
+	ReasonServerDrainAborted        EventReason = "DrainAborted"
+
+	// Node reasons, for game-server drains
+	ReasonNodeDrainProgress EventReason = "GameServerDrainProgress"
+	ReasonNodeDrained       EventReason = "GameServersDrained"
+	ReasonNodeDrainAborted  EventReason = "GameServerDrainAborted"
 
 	// Fleet reasons
 	ReasonFleetInitialized    EventReason = "FleetInitialized"

@@ -86,7 +86,7 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 			echo "Kind cluster '$(KIND_CLUSTER)' already exists. Skipping creation." ;; \
 		*) \
 			echo "Creating Kind cluster '$(KIND_CLUSTER)'..."; \
-			$(KIND) create cluster --name $(KIND_CLUSTER) ;; \
+			$(KIND) create cluster --name $(KIND_CLUSTER) --config test/e2e/kind-config.yaml ;; \
 	esac
 
 .PHONY: docker-build-sidecar
@@ -206,10 +206,11 @@ GOLANGCI_LINT = $(LOCALBIN)/golangci-lint
 KUSTOMIZE_VERSION ?= v5.8.1
 CONTROLLER_TOOLS_VERSION ?= v0.21.0
 
-#ENVTEST_VERSION is the controller-runtime version to use for setup-envtest, derived from go.mod
+#ENVTEST_VERSION is the controller-runtime release branch to install setup-envtest from (i.e. release-0.24),
+#derived from go.mod. setup-envtest is its own module and isn't tagged with controller-runtime's versions.
 ENVTEST_VERSION ?= $(shell v='$(call gomodver,sigs.k8s.io/controller-runtime)'; \
   [ -n "$$v" ] || { echo "Set ENVTEST_VERSION manually (controller-runtime replace has no tag)" >&2; exit 1; }; \
-  printf '%s\n' "$$v")
+  printf '%s\n' "$$v" | sed -E 's/^v([0-9]+)\.([0-9]+).*/release-\1.\2/')
 
 #ENVTEST_K8S_VERSION is the version of Kubernetes to use for setting up ENVTEST binaries (i.e. 1.31)
 ENVTEST_K8S_VERSION ?= $(shell v='$(call gomodver,k8s.io/api)'; \
@@ -272,7 +273,7 @@ endef
 
 .PHONY: helm
 helm: generate manifests ## Setup helm chart in a separate directory
-	kubebuilder edit --plugins=helm/v1-alpha
+	kubebuilder edit --plugins=helm/v2-alpha
 ##@ Helm Deployment
 
 ## Helm binary to use for deploying the chart

@@ -25,6 +25,7 @@ import (
 	"github.com/MirrorStudios/fallernetes-operator/operator/internal/sidecar"
 	"github.com/MirrorStudios/fallernetes-operator/operator/internal/utils"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -49,6 +50,7 @@ type FleetReconciler struct {
 // +kubebuilder:rbac:groups=gameserver.falloria.com,resources=fleets/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=gameserver.falloria.com,resources=fleets/finalizers,verbs=update
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 
 func (r *FleetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	fleet := &gameserverv1alpha1.Fleet{}
@@ -75,7 +77,12 @@ func (r *FleetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, nil
 	}
 
-	servers, err := utils.GetServersForFleet(ctx, r.Client, fleet)
+	if err := r.reconcileDisruptionBudget(ctx, fleet); err != nil {
+		r.emitEventf(fleet, corev1.EventTypeWarning, utils.ReasonFleetUpdateFailed, "Failed to reconcile pod disruption budget: %s", err)
+		return ctrl.Result{}, fmt.Errorf("failed to reconcile pod disruption budget: %w", err)
+	}
+
+	servers, err := utils.GetReplicaServersForFleet(ctx, r.Client, fleet)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -89,7 +96,7 @@ func (r *FleetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		if err := r.scaleServerCount(ctx, fleet, req.Namespace); err != nil {
 			return ctrl.Result{}, err
 		}
-		servers, err = utils.GetServersForFleet(ctx, r.Client, fleet)
+		servers, err = utils.GetReplicaServersForFleet(ctx, r.Client, fleet)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -198,9 +205,24 @@ func (r *FleetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&gameserverv1alpha1.Fleet{}).
 		Owns(&gameserverv1alpha1.Server{}).
+		Owns(&policyv1.PodDisruptionBudget{}).
 		WithOptions(controller.Options{MaxConcurrentReconciles: 10}).
 		Named("fleet").
 		Complete(r)
+}
+
+// reconcileDisruptionBudget makes sure the fleet owns a disruption budget that refuses
+// evictions of its pods. Evicting a game-server pod skips the sidecar shutdown handshake,
+// so drains and autoscalers must be refused. The budget is garbage-collected with the fleet.
+func (r *FleetReconciler) reconcileDisruptionBudget(ctx context.Context, fleet *gameserverv1alpha1.Fleet) error {
+	pdb := &policyv1.PodDisruptionBudget{
+		ObjectMeta: metav1.ObjectMeta{Name: fleet.Name, Namespace: fleet.Namespace},
+	}
+	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, pdb, func() error {
+		pdb.Spec = builders.GetDisruptionBudgetSpecForFleet(fleet)
+		return controllerutil.SetControllerReference(fleet, pdb, r.Scheme)
+	})
+	return err
 }
 
 func (r *FleetReconciler) scaleServerCount(ctx context.Context, fleet *gameserverv1alpha1.Fleet, namespace string) error {
@@ -217,7 +239,7 @@ func (r *FleetReconciler) scaleServerCount(ctx context.Context, fleet *gameserve
 		r.emitEventf(fleet, corev1.EventTypeNormal, utils.ReasonFleetScaledUp, "Scaled servers up to %d", fleet.Spec.Scaling.Replicas)
 	}
 	if fleet.Status.Replicas > fleet.Spec.Scaling.Replicas {
-		servers, err := utils.GetServersForFleet(ctx, r.Client, fleet)
+		servers, err := utils.GetReplicaServersForFleet(ctx, r.Client, fleet)
 		if err != nil {
 			return err
 		}
