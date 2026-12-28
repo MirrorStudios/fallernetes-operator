@@ -335,4 +335,5 @@ var _ = Describe("Manager", Ordered, func() {
 	Context("Server", serverTests)
 	Context("GameType", gameTypeTests)
 	Context("Fleet", fleetTests)
+	Context("Node drain", drainTests)
 })
