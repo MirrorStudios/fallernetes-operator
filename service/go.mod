@@ -5,7 +5,7 @@ go 1.26.12
 require (
 	github.com/MirrorStudios/fallernetes-operator/operator v0.0.0-00010101000000-000000000000
 	github.com/oapi-codegen/oapi-codegen/v2 v2.9.0
-	github.com/oapi-codegen/runtime v1.10.0
+	github.com/oapi-codegen/runtime v1.10.1
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/tools v0.54.0
 	k8s.io/api v0.37.4
@@ -24,7 +24,7 @@ require (
 	github.com/fxamacker/cbor/v2 v2.9.6 // indirect
 	github.com/getkin/kin-openapi v0.154.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
-	github.com/go-openapi/jsonpointer v1.0.4 // indirect
+	github.com/go-openapi/jsonpointer v1.0.5 // indirect
 	github.com/go-openapi/jsonreference v1.0.4 // indirect
 	github.com/go-openapi/swag v0.27.3 // indirect
 	github.com/go-openapi/swag/cmdutils v0.27.3 // indirect
