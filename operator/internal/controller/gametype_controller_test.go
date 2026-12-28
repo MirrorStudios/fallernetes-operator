@@ -530,6 +530,33 @@ var _ = Describe("GameType Controller", func() {
 			}
 		})
 
+		liveFleetsByImage := func() map[string]int32 {
+			replicas := map[string]int32{}
+			for _, f := range fleetsForGameType(gtName) {
+				if f.DeletionTimestamp == nil {
+					replicas[f.Spec.ServerSpec.Pod.Containers[0].Image] = f.Spec.Scaling.Replicas
+				}
+			}
+			return replicas
+		}
+
+		DescribeTable("replaces the new fleet when the pod spec changes while the old fleet is still terminating",
+			func(image string) {
+				Expect(reconcileGameType(gtName)).To(Succeed()) // deletes old fleet
+
+				patchGameType(func(gt *gameserverv1alpha1.GameType) {
+					gt.Spec.FleetSpec.ServerSpec.Pod.Containers[0].Image = image
+				})
+				Expect(reconcileGameType(gtName)).To(Succeed()) // creates replacement
+				Expect(liveFleetsByImage()).To(Equal(map[string]int32{newImage: 2, image: 2}))
+
+				Expect(reconcileGameType(gtName)).To(Succeed()) // deletes the superseded fleet
+				Expect(liveFleetsByImage()).To(Equal(map[string]int32{image: 2}))
+			},
+			Entry("rolling back", oldImage),
+			Entry("moving on to a third version", "game-server:v3"),
+		)
+
 		It("resizes only the new fleet before the old fleet is deleted", func() {
 			setReplicas(5)
 			Expect(reconcileGameType(gtName)).To(Succeed())
