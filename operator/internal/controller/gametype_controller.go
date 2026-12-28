@@ -203,28 +203,43 @@ func (r *GameTypeReconciler) handleUpdating(ctx context.Context, gametype *games
 		if !gameserverv1alpha1.AreFleetsPodsEqual(&fleet.Spec, &gametype.Spec.FleetSpec) {
 			r.emitEvent(gametype, corev1.EventTypeNormal, utils.ReasonGametypeRollingUpdateStarted, "Creating new fleet for rolling update")
 			return r.handleCreation(ctx, gametype, logger)
-		} else if gametype.Spec.FleetSpec.Scaling.Replicas != fleet.Spec.Scaling.Replicas {
-			fleet.Spec.Scaling.Replicas = gametype.Spec.FleetSpec.Scaling.Replicas
-			if err := r.Update(ctx, &fleet); err != nil {
+		}
+		return ctrl.Result{}, r.scaleFleet(ctx, gametype, &fleet)
+	}
+
+	// Mid-rollout: keep the new fleet at the desired size and prune one old fleet per reconcile.
+	pruned := false
+	for i := range fleets.Items {
+		fleet := &fleets.Items[i]
+		if fleet.GetDeletionTimestamp() != nil {
+			continue
+		}
+		if gameserverv1alpha1.AreFleetsPodsEqual(&fleet.Spec, &gametype.Spec.FleetSpec) {
+			if err := r.scaleFleet(ctx, gametype, fleet); err != nil {
 				return ctrl.Result{}, err
 			}
-			r.emitEventf(gametype, corev1.EventTypeNormal, utils.ReasonGametypeReplicasUpdated, "Scaling gametype to %d", fleet.Spec.Scaling.Replicas)
-		}
-	}
-	if len(fleets.Items) > 1 {
-		for i := range fleets.Items {
-			fleet := &fleets.Items[i]
-			if !gameserverv1alpha1.AreFleetsPodsEqual(&fleet.Spec, &gametype.Spec.FleetSpec) &&
-				fleet.GetDeletionTimestamp() == nil {
-				if err := r.Delete(ctx, fleet); err != nil {
-					return ctrl.Result{}, err
-				}
-				r.emitEvent(gametype, corev1.EventTypeNormal, utils.ReasonGametypeRollingUpdateComplete, "Old fleet pruned, rolling update complete")
-				break
+		} else if !pruned {
+			if err := r.Delete(ctx, fleet); err != nil {
+				return ctrl.Result{}, err
 			}
+			r.emitEvent(gametype, corev1.EventTypeNormal, utils.ReasonGametypeRollingUpdateComplete, "Old fleet pruned, rolling update complete")
+			pruned = true
 		}
 	}
 	return ctrl.Result{}, nil
+}
+
+// scaleFleet sets the fleet's replica count to the GameType's, if they differ.
+func (r *GameTypeReconciler) scaleFleet(ctx context.Context, gametype *gameserverv1alpha1.GameType, fleet *gameserverv1alpha1.Fleet) error {
+	if fleet.Spec.Scaling.Replicas == gametype.Spec.FleetSpec.Scaling.Replicas {
+		return nil
+	}
+	fleet.Spec.Scaling.Replicas = gametype.Spec.FleetSpec.Scaling.Replicas
+	if err := r.Update(ctx, fleet); err != nil {
+		return err
+	}
+	r.emitEventf(gametype, corev1.EventTypeNormal, utils.ReasonGametypeReplicasUpdated, "Scaling gametype to %d", fleet.Spec.Scaling.Replicas)
+	return nil
 }
 
 // handleDeletion triggers deletion of all fleets owned by the GameType.
