@@ -53,6 +53,12 @@ type WebhookAutoscalerSpec struct {
 	Path *string `json:"path"`
 	// +kubebuilder:validation:Optional
 	Service *Service `json:"service"`
+	// How long to wait for the webhook's answer before keeping the current replica count
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=10
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=60
+	TimeoutSeconds *int32 `json:"timeoutSeconds,omitempty"`
 }
 
 type Service struct {
@@ -82,6 +88,7 @@ type GameTypeAutoscalerStatus struct {
 	CurrentReplicas    int32              `json:"currentReplicas"`
 	DesiredReplicas    int32              `json:"desiredReplicas"`
 	LastScaleReason    string             `json:"lastScaleReason,omitempty"`
+	LastDecisionID     string             `json:"lastDecisionId,omitempty"`
 	ObservedGeneration int64              `json:"observedGeneration,omitempty"`
 }
 

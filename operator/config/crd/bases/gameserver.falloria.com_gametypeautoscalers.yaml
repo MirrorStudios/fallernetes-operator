@@ -78,6 +78,14 @@ spec:
                         - namespace
                         - port
                         type: object
+                      timeoutSeconds:
+                        default: 10
+                        description: How long to wait for the webhook's answer before
+                          keeping the current replica count
+                        format: int32
+                        maximum: 60
+                        minimum: 1
+                        type: integer
                       url:
                         type: string
                     required:
@@ -170,6 +178,8 @@ spec:
               desiredReplicas:
                 format: int32
                 type: integer
+              lastDecisionId:
+                type: string
               lastScaleReason:
                 type: string
               lastScaleTime:

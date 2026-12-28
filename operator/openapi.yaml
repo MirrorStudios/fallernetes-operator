@@ -1,0 +1,81 @@
+openapi: "3.0.3"
+info:
+  title: Fallernetes autoscaler webhook
+  version: "1.0.0"
+  description: >
+    The webhook a GameTypeAutoscaler calls, implemented by whoever writes the autoscaler. The
+    operator is the client. Source of truth in code: internal/autoscaler/webhook.go.
+
+    The operator POSTs every sync interval. Only a 200 with a valid body is a decision. A
+    timeout (spec.policy.webhook.timeoutSeconds, default 10), a connection error, any other
+    status (redirects are not followed) or an invalid body keeps the current replica count and
+    records a Warning event on the GameTypeAutoscaler.
+servers:
+  - url: "{baseUrl}"
+    description: spec.policy.webhook.url, or the cluster address of spec.policy.webhook.service.
+    variables:
+      baseUrl:
+        default: http://autoscaler.default.svc.cluster.local:8080
+paths:
+  /{path}:
+    post:
+      operationId: Evaluate
+      summary: Decide how many servers a game type should run
+      parameters:
+        - name: path
+          in: path
+          required: true
+          description: >
+            spec.policy.webhook.path, with or without a leading slash. It may contain several
+            segments. The operator does not substitute the game type into it.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutoscaleRequest'
+      responses:
+        '200':
+          description: The decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutoscaleResponse'
+        default:
+          description: Any other status. The operator keeps the current count and ignores the body.
+components:
+  schemas:
+    AutoscaleRequest:
+      type: object
+      required: [game_name, current_replicas]
+      properties:
+        game_name:
+          type: string
+          description: The GameType's name (spec.gameTypeName).
+        current_replicas:
+          type: integer
+          format: int32
+          minimum: 0
+          description: The GameType's configured replica count.
+    AutoscaleResponse:
+      type: object
+      description: desired_replicas may be omitted only when scale is false.
+      required: [scale]
+      properties:
+        scale:
+          type: boolean
+          description: False means keep the current count, and desired_replicas is ignored.
+        desired_replicas:
+          type: integer
+          format: int32
+          description: >
+            Required and must not be negative when scale is true. The operator limits it to the GameType's
+            minReplicas and maxReplicas.
+        decision_id:
+          type: string
+          description: Optional. Recorded as status.lastDecisionId when the replica count changes.
+        reason:
+          type: string
+          description: Optional. Recorded as status.lastScaleReason when the replica count changes.
