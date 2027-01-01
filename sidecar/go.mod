@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	github.com/oapi-codegen/oapi-codegen/v2 v2.9.0
-	github.com/oapi-codegen/runtime v1.10.1
+	github.com/oapi-codegen/runtime v1.11.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/tools v0.54.0
 )
